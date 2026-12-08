@@ -451,7 +451,8 @@ void main() {
     });
 
     testWidgets('hold radius is zoom independent', (tester) async {
-      // At 4x zoom, 1 page unit of jitter = 4 screen pixels: still holding
+      // Jitter is up to 1 page unit away from where the hold started.
+      // At 4x zoom that is 4 screen pixels (< 8): still holding
       HoldToSnap.configure(scale: 4, onPreviewChanged: null);
       final stroke = await draw(
         tester,
@@ -461,8 +462,8 @@ void main() {
       );
       expect(stroke, isA<CircleStroke>());
 
-      // At 8x zoom, 2 page units (jitter -1..+1) = 16 screen pixels: moving
-      HoldToSnap.configure(scale: 8, onPreviewChanged: null);
+      // At 16x zoom it is 16 screen pixels (> 8): moving
+      HoldToSnap.configure(scale: 16, onPreviewChanged: null);
       final stroke2 = await draw(
         tester,
         Pen.fountainPen(),
