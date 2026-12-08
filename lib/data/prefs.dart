@@ -179,7 +179,7 @@ class Stows {
   );
   final holdToSnapDelay = PlainStow(
     'fork_holdToSnapDelay',
-    500,
+    300,
     volatile: !_isOnMainIsolate,
   );
 
