@@ -144,6 +144,137 @@ void main() {
       expect(shape.rect.width, closeTo(192.5, 3));
     });
 
+    group('hand-drawn rectangles', () {
+      /// A rectangle starting at [start] (0..1 along the perimeter, from the
+      /// top left corner), drawn clockwise or not, with an overshoot past
+      /// the start (negative: stops short), rounded corners and noise.
+      List<Offset> handRect(
+        Rect r, {
+        double start = 0,
+        bool clockwise = true,
+        double overshoot = 0,
+        int rounding = 0,
+        double rotation = 0,
+      }) {
+        final rng = Random(r.hashCode ^ start.hashCode);
+        var corners = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+        if (!clockwise)
+          corners = [corners.first, ...corners.skip(1).toList().reversed];
+        final outline = _polyline([...corners, corners.first], spacing: 1)
+          ..removeLast();
+        final k = (start * outline.length).floor();
+        var path = [...outline.sublist(k), ...outline.sublist(0, k)];
+        final extra = (overshoot * path.length).round();
+        path = extra >= 0
+            ? [...path, ...path.take(extra)]
+            : path.sublist(0, path.length + extra);
+        path = [for (var i = 0; i < path.length; i += 3) path[i]];
+        if (rounding > 0) {
+          path = [
+            for (var i = 0; i < path.length; i++)
+              () {
+                final window = path.sublist(
+                  max(0, i - rounding),
+                  min(path.length, i + rounding + 1),
+                );
+                return window.reduce((a, b) => a + b) /
+                    window.length.toDouble();
+              }(),
+          ];
+        }
+        final c = r.center, cosR = cos(rotation), sinR = sin(rotation);
+        return [
+          for (final p in path)
+            Offset(
+                  (p.dx - c.dx) * cosR - (p.dy - c.dy) * sinR,
+                  (p.dx - c.dx) * sinR + (p.dy - c.dy) * cosR,
+                ) +
+                c +
+                Offset(rng.nextDouble() * 6 - 3, rng.nextDouble() * 6 - 3),
+        ];
+      }
+
+      const shapes = {
+        'square': Rect.fromLTWH(100, 100, 200, 200),
+        '2:1': Rect.fromLTWH(100, 100, 300, 150),
+        '4:1': Rect.fromLTWH(100, 100, 400, 100),
+        'tall': Rect.fromLTWH(100, 100, 150, 300),
+      };
+      for (final MapEntry(key: name, value: r) in shapes.entries) {
+        for (final start in [0.0, 0.1, 0.4, 0.85]) {
+          for (final clockwise in [true, false]) {
+            test('$name from $start ${clockwise ? 'cw' : 'ccw'}', () {
+              for (final (overshoot, rounding) in [
+                (0.0, 0),
+                (0.08, 3),
+                (-0.03, 6),
+              ]) {
+                final shape = HoldToSnap.detect(
+                  _stroke(
+                    handRect(
+                      r,
+                      start: start,
+                      clockwise: clockwise,
+                      overshoot: overshoot,
+                      rounding: rounding,
+                    ),
+                  ),
+                );
+                final reason = 'overshoot $overshoot, rounding $rounding';
+                expect(shape, isA<SnapRect>(), reason: reason);
+                shape as SnapRect;
+                expect(shape.rect.center.dx, closeTo(r.center.dx, 8));
+                expect(shape.rect.center.dy, closeTo(r.center.dy, 8));
+                expect(shape.rect.width, closeTo(r.width, 15), reason: reason);
+                expect(
+                  shape.rect.height,
+                  closeTo(r.height, 15),
+                  reason: reason,
+                );
+              }
+            });
+          }
+        }
+      }
+
+      test('slightly tilted rectangle is stored axis-aligned', () {
+        final shape = HoldToSnap.detect(
+          _stroke(handRect(shapes['2:1']!, rotation: 0.08)),
+        );
+        expect(shape, isA<SnapRect>());
+      });
+
+      test('clearly rotated rectangle becomes a 4-corner polygon', () {
+        final shape = HoldToSnap.detect(
+          _stroke(handRect(shapes['2:1']!, rotation: 0.4)),
+        );
+        expect(shape, isA<SnapPolygon>());
+        expect((shape as SnapPolygon).vertices, hasLength(4));
+      });
+    });
+
+    test('circle starting anywhere, with overshoot', () {
+      for (final start in [0.0, 1.0, 2.5, 4.0]) {
+        final points = [
+          for (var i = 0; i <= 70; i++)
+            const Offset(300, 300) +
+                Offset.fromDirection(start + 2 * pi * i / 64, 100),
+        ];
+        expect(HoldToSnap.detect(_stroke(points)), isA<SnapCircle>());
+      }
+    });
+
+    test('long ovals are not converted', () {
+      final points = [
+        for (var i = 0; i <= 64; i++)
+          Offset(
+            300 + 200 * cos(2 * pi * i / 64),
+            300 + 100 * sin(2 * pi * i / 64),
+          ),
+      ];
+      expect(HoldToSnap.detect(_stroke(points)), isNull);
+    });
+
     test('squarify tolerance is 12%', () {
       final square = HoldToSnap.squarify(const Rect.fromLTWH(0, 0, 100, 89));
       expect(square.width, square.height);
